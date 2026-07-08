@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 
 import gi
 
@@ -22,6 +24,19 @@ from meshcore_console.meshcore.settings import (
 from meshcore_console.ui_gtk.widgets.qr_dialog import QrCodeDialog
 
 logger = logging.getLogger(__name__)
+
+# Matches real serial devices (ttyS0, ttyUSB0, ttyACM0, ttyAMA0) while
+# excluding the virtual console ttys (tty0-tty63) that also live under /dev.
+_SERIAL_PORT_PATTERN = re.compile(r"^tty(S|USB|ACM|AMA)\d+$")
+
+
+def _detect_serial_ports() -> list[str]:
+    """Return likely GPS/serial device paths under /dev, sorted."""
+    try:
+        candidates = Path("/dev").glob("tty*")
+        return sorted(str(p) for p in candidates if _SERIAL_PORT_PATTERN.match(p.name))
+    except OSError:
+        return []
 
 
 def _abbreviate_key(key: str | None) -> str:
@@ -151,6 +166,13 @@ class SettingsView(Gtk.Box):
         # Row 7: Autoconnect
         grid.attach(self._grid_label("Autoconnect"), 0, 7, 1, 1)
         grid.attach(self._grid_switch("autoconnect"), 1, 7, 1, 1)
+
+        # Row 8: GPS Serial Port (editable dropdown of detected /dev/tty* devices)
+        grid.attach(self._grid_label("GPS Serial Port"), 0, 8, 1, 1)
+        self._gps_serial_port_combo = Gtk.ComboBoxText.new_with_entry()
+        for port in _detect_serial_ports():
+            self._gps_serial_port_combo.append_text(port)
+        grid.attach(self._gps_serial_port_combo, 1, 8, 2, 1)
 
         panel.append(grid)
         return panel
@@ -490,6 +512,7 @@ class SettingsView(Gtk.Box):
         self._set_switch("allow_telemetry", settings.allow_telemetry)
         self._set_switch("telemetry_favorites_only", settings.telemetry_favorites_only)
         self._set_switch("autoconnect", settings.autoconnect)
+        self._gps_serial_port_combo.get_child().set_text(settings.gps_serial_port)
 
         # Update public key display
         public_key = self._service.get_self_public_key()
@@ -539,6 +562,9 @@ class SettingsView(Gtk.Box):
         out.allow_telemetry = self._switches["allow_telemetry"].get_active()
         out.telemetry_favorites_only = self._switches["telemetry_favorites_only"].get_active()
         out.autoconnect = self._switches["autoconnect"].get_active()
+        out.gps_serial_port = (
+            self._gps_serial_port_combo.get_active_text() or current.gps_serial_port
+        )
 
         # Radio
         out.radio_preset = self._preset.get_active_id() or "custom"

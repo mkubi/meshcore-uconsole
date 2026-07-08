@@ -67,11 +67,13 @@ class GpsProvider(Protocol):
 class UConsoleGps:
     """GPS provider for uConsole AIO board.
 
-    The AIO V2 board provides GPS via the Pi's UART at /dev/ttyS0.
-    GPIO 27 is used to enable/disable the GPS module.
+    The AIO V2 board provides GPS via the Pi's UART at /dev/ttyS0. GPS power
+    (GPIO 27) is NOT managed by this class — it's owned by aiov2_ctl (which
+    drives all AIO V2 power rails via pinctrl) and left to boot rails / the
+    user, the same way this app never touches the LoRa power rail (GPIO 16)
+    either. This class only opens the serial port and consumes NMEA.
     """
 
-    GPIO_ENABLE_PIN = 27
     BAUD_RATE = 9600
 
     def __init__(self, serial_port: str = "/dev/ttyS0") -> None:
@@ -82,7 +84,6 @@ class UConsoleGps:
         self._serial: object | None = None
         self._latitude: float | None = None
         self._longitude: float | None = None
-        self._gpio_enabled = False
         self._last_error: str | None = None
         self._poll_count = 0
         self._has_fix = False
@@ -94,20 +95,6 @@ class UConsoleGps:
     def start(self) -> None:
         if self._running:
             return
-
-        # Enable GPS module via GPIO
-        try:
-            import RPi.GPIO as GPIO  # type: ignore[import-not-found]
-
-            GPIO.setmode(GPIO.BCM)
-            GPIO.setup(self.GPIO_ENABLE_PIN, GPIO.OUT)
-            GPIO.output(self.GPIO_ENABLE_PIN, GPIO.HIGH)
-            self._gpio_enabled = True
-            logger.debug("GPS: enabled via GPIO %d", self.GPIO_ENABLE_PIN)
-        except ImportError:
-            logger.debug("GPS: RPi.GPIO not available, skipping GPIO enable")
-        except (RuntimeError, OSError) as e:
-            self._report_error(f"GPIO enable failed: {e}")
 
         # Open serial port
         try:
@@ -139,17 +126,6 @@ class UConsoleGps:
             except OSError as e:
                 logger.debug("GPS: serial close error: %s", e)
             self._serial = None
-
-        # Disable GPS module and release the pin
-        if self._gpio_enabled:
-            try:
-                import RPi.GPIO as GPIO  # type: ignore[import-not-found]
-
-                GPIO.output(self.GPIO_ENABLE_PIN, GPIO.LOW)
-                GPIO.cleanup(self.GPIO_ENABLE_PIN)
-                self._gpio_enabled = False
-            except (RuntimeError, OSError) as e:
-                logger.debug("GPS: GPIO disable error: %s", e)
 
     def get_location(self) -> tuple[float, float] | None:
         if not self._running:

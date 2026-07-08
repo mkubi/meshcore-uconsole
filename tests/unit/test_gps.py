@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import builtins
 import os
+import sys
+import types
 from unittest.mock import patch
 
 from meshcore_console.platform.gps import (
@@ -148,3 +151,53 @@ def test_create_gps_provider_falls_back_to_serial() -> None:
         mock_path.return_value.exists.return_value = True
         provider = create_gps_provider()
         assert isinstance(provider, UConsoleGps)
+
+
+# --- UConsoleGps: serial-only, no GPIO ---
+
+
+def test_uconsole_gps_does_not_import_gpio_libraries(monkeypatch) -> None:
+    """GPS power is owned entirely by aiov2_ctl (pinctrl), not this app —
+    the same way the app never touches the LoRa power rail. UConsoleGps
+    must only open/close the serial port and never import periphery or
+    RPi.GPIO.
+    """
+    opened = {}
+
+    class FakeSerial:
+        def __init__(self, port, baudrate, timeout=None):
+            opened["port"] = port
+            opened["baudrate"] = baudrate
+
+        def close(self):
+            opened["closed"] = True
+
+    fake_serial_module = types.ModuleType("serial")
+    fake_serial_module.Serial = FakeSerial
+    monkeypatch.setitem(sys.modules, "serial", fake_serial_module)
+
+    imported_names = []
+    real_import = builtins.__import__
+
+    def tracking_import(name, *args, **kwargs):
+        imported_names.append(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", tracking_import)
+
+    provider = UConsoleGps(serial_port="/dev/fake-port")
+    assert not hasattr(provider, "_gpio")
+    assert not hasattr(provider, "_gpio_enabled")
+
+    provider.start()
+    assert opened["port"] == "/dev/fake-port"
+    assert opened["baudrate"] == UConsoleGps.BAUD_RATE
+    assert provider._running is True
+
+    provider.stop()
+    assert opened.get("closed") is True
+    assert provider._running is False
+
+    assert "periphery" not in imported_names
+    assert "RPi.GPIO" not in imported_names
+    assert "RPi" not in imported_names

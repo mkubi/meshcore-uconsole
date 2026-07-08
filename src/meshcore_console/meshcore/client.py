@@ -14,7 +14,7 @@ from meshcore_console.core.radio import rssi_to_signal_percent
 from meshcore_console.core.services import MeshcoreService
 from meshcore_console.core.types import MeshEventDict, SendResultDict
 from meshcore_console.meshcore.channel_db import ChannelDatabase
-from meshcore_console.meshcore.config import runtime_config_from_settings
+from meshcore_console.meshcore.config import load_gps_serial_port, runtime_config_from_settings
 from meshcore_console.meshcore.db import open_db
 from meshcore_console.meshcore.logging_setup import install_radio_error_handler
 from meshcore_console.meshcore.packet_codec import repair_utf8
@@ -69,7 +69,12 @@ class MeshcoreClient(MeshcoreService):
         self._message_store = message_store or MessageStore(self._db)
         self._peer_store = peer_store or PeerStore(self._db)
         self._channel_store = channel_store or UIChannelStore(self._db)
-        self._gps_provider = gps_provider or create_gps_provider()
+        self._settings = self._settings_store.load()
+        if node_name != "uconsole-node":
+            self._settings.node_name = node_name
+        self._gps_provider = gps_provider or create_gps_provider(
+            load_gps_serial_port(self._settings)
+        )
         self._repeater_password_store = RepeaterPasswordStore(self._db)
         self._repeater_sessions: dict[str, RepeaterLoginState] = {}
         # Load persisted state
@@ -77,9 +82,6 @@ class MeshcoreClient(MeshcoreService):
         self._channels: dict[str, Channel] = self._channel_store.get_all()
         self._peers: dict[str, Peer] = self._peer_store.get_all()
         self._sync_channel_secrets_to_ui()
-        self._settings = self._settings_store.load()
-        if node_name != "uconsole-node":
-            self._settings.node_name = node_name
         self._session = session if session is not None else self._new_session()
         self._config = runtime_config_from_settings(self._settings)
 

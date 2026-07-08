@@ -69,6 +69,17 @@ def _env_bool(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _env_str(name: str, default: str) -> str:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value
+
+
+def load_gps_serial_port(settings: MeshcoreSettings) -> str:
+    return _env_str("MESHCORE_GPS_SERIAL_PORT", settings.gps_serial_port)
+
+
 def load_hardware_config_from_env() -> HardwareRadioConfig:
     return HardwareRadioConfig(
         bus_id=_env_int("MESHCORE_BUS_ID", 1),

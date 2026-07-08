@@ -16,6 +16,9 @@ class MeshcoreSettings:
     suppress_service_dialog: bool = False  # Don't prompt to stop conflicting services
     log_level: str = "INFO"  # stderr log level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
 
+    # GPS
+    gps_serial_port: str = "/dev/ttyS0"
+
     # Radio
     radio_preset: str = "meshcore-us"
     frequency: int = 910_525_000
